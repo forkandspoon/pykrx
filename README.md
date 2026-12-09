@@ -68,8 +68,11 @@ KRX 로그인이 필요한 API를 사용하려면 아래 두 환경변수를 **�
 |--------|-----------|------|
 | `KRX_ID` | **필수** | KRX(한국거래소) 회원 로그인 ID |
 | `KRX_PW` | **필수** | KRX(한국거래소) 회원 로그인 비밀번호 |
+| `KRX_LOCALE` | 선택 | 회원 구분: `ko` 국문 회원, `en` 영문(English) 회원. 미설정 시 국문 로그인을 먼저 시도하고, KRX가 `CD005`(아이디 미존재)를 반환하면 영문 회원 로그인으로 전환합니다. |
 
 환경변수가 설정되지 않으면 KRX 로그인이 실패하고 인증이 필요한 데이터를 조회할 수 없습니다.
+
+> **English members:** accounts registered on the English KRX Data Marketplace (`data.krx.co.kr`, English site) work without extra setup. PyKRX falls back to the English login when the Korean login reports that the ID does not exist. Set `KRX_LOCALE=en` to skip the Korean attempt. Data requests and DataFrames are the same as for Korean members.
 
 ```bash
 # macOS / Linux

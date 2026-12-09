@@ -8,6 +8,15 @@ import requests
 LOGIN_PAGE = "https://data.krx.co.kr/contents/MDC/COMS/client/MDCCOMS001.cmd"
 LOGIN_JSP = "https://data.krx.co.kr/contents/MDC/COMS/client/view/login.jsp?site=mdc"
 LOGIN_URL = "https://data.krx.co.kr/contents/MDC/COMS/client/MDCCOMS001D1.cmd"
+# English KRX Data Marketplace members are a separate member base: the Korean
+# endpoint answers CD005 for them, so they sign in through the English form.
+LOGIN_JSP_EN = (
+    "https://data.krx.co.kr/contents/MDC/COMS/client/view/login_en.jsp?site=mdc"
+)
+LOGIN_URL_EN = "https://data.krx.co.kr/contents/MDC/COMS/client/MDCCOMS001D1EN.cmd"
+LOGIN_CERT_URL = (
+    "https://data.krx.co.kr/contents/MDC/COMS/client/loginCertification.cmd"
+)
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
     "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
@@ -137,6 +146,12 @@ def login_krx(
     if session is None:
         session = requests.Session()
 
+    # KRX_LOCALE: "ko" Korean member, "en" English member, unset/"auto" try
+    # Korean first and fall back to English when KRX reports CD005 (no such ID).
+    locale = os.getenv("KRX_LOCALE", "auto").strip().lower()
+    if locale == "en":
+        return _login_krx_en(login_id, login_pw, session)
+
     warmup_krx_session(session)
 
     payload = {
@@ -169,7 +184,43 @@ def login_krx(
         error_code = data.get("_error_code", "")
         error_message = data.get("_error_message", "")
 
+    # CD005: 아이디 미존재 -> English portal member
+    if error_code == "CD005" and locale != "ko":
+        return _login_krx_en(login_id, login_pw, session)
+
     return error_code == "CD001"  # CD001 = 정상
+
+
+def _login_krx_en(login_id: str, login_pw: str, session: requests.Session) -> bool:
+    """Sign in an English KRX Data Marketplace member (same session cookies,
+    same data endpoints and report identifiers as the Korean portal)."""
+    session.get(LOGIN_PAGE, headers={"User-Agent": USER_AGENT}, timeout=15)
+    session.get(
+        LOGIN_JSP_EN,
+        headers={"User-Agent": USER_AGENT, "Referer": LOGIN_PAGE},
+        timeout=15,
+    )
+    headers = {
+        "User-Agent": USER_AGENT,
+        "Referer": LOGIN_JSP_EN,
+        "X-Requested-With": "XMLHttpRequest",
+    }
+    payload = {"mbrId": login_id, "pw": login_pw}
+    resp = session.post(LOGIN_URL_EN, data=payload, headers=headers, timeout=15)
+    data = resp.json()
+    error_code = data.get("_error_code", "")
+    if error_code == "CD011":  # duplicate login
+        payload["skipDup"] = "Y"
+        resp = session.post(LOGIN_URL_EN, data=payload, headers=headers, timeout=15)
+        data = resp.json()
+        error_code = data.get("_error_code", "")
+    if error_code == "CD010":
+        print("KRX password change required: sign in at https://data.krx.co.kr")
+    if error_code != "CD001":
+        return False
+    # The browser confirms the sign-in with this call before using the session.
+    session.post(LOGIN_CERT_URL, headers=headers, timeout=15)
+    return True
 
 
 def build_krx_session(
